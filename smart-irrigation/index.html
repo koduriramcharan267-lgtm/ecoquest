@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart Irrigation Controller Simulator</title>
+<meta name="description" content="Interactive simulator of an ESP32 soil-moisture irrigation controller with ON and OFF thresholds.">
+<style>
+:root{--bg:#f3efe4;--card:#fbf9f2;--ink:#23301f;--mute:#6b7561;--line:#d8d2bf;--leaf:#2e7d32;--water:#1769aa;--soil:#7b5a3b;--warn:#b3261e;--on:#e08a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161b14;--card:#1f261c;--ink:#e8eddc;--mute:#9aa68c;--line:#34402f;--leaf:#6fcf76;--water:#62b4f0;--soil:#a98259;--warn:#ff8a80;--on:#ffb74d}}
+:root[data-theme="dark"]{--bg:#161b14;--card:#1f261c;--ink:#e8eddc;--mute:#9aa68c;--line:#34402f;--leaf:#6fcf76;--water:#62b4f0;--soil:#a98259;--warn:#ff8a80;--on:#ffb74d}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+*,*:before,*:after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+main{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:1.6rem;margin:6px 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 14px}
+.badge{display:inline-block;border:1px solid var(--warn);color:var(--warn);padding:1px 8px;border-radius:3px;font:600 .78rem system-ui,sans-serif;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.panel h2{font-size:1rem;margin:0 0 8px}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;font-family:system-ui,sans-serif}
+.read b{display:block;font-size:1.5rem;font-weight:600}
+.read span{color:var(--mute);font-size:.8rem}
+#pump.on{color:var(--on)}#state{font-family:system-ui,sans-serif;margin-top:10px;padding:7px 9px;border-left:4px solid var(--leaf);background:color-mix(in srgb,var(--leaf) 10%,transparent)}
+#state.err{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)}
+label{display:flex;justify-content:space-between;font:.9rem system-ui,sans-serif;margin-top:8px}
+input[type=range]{width:100%;accent-color:var(--leaf)}
+.tog{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tog button,.row button{font:.85rem system-ui,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 11px;border-radius:5px;cursor:pointer;min-height:38px}
+.tog button[aria-pressed=true]{background:var(--warn);color:#fff;border-color:var(--warn)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+canvas{width:100%;height:230px;display:block}
+#log{font:.8rem/1.5 ui-monospace,Menlo,monospace;color:var(--mute);margin:0;padding:0;list-style:none;max-height:130px;overflow:auto}
+svg{width:100%;height:auto;display:block}
+.note{font-size:.85rem;color:var(--mute);margin-top:14px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Smart irrigation controller simulator</h1>
+<p class="sub">Runs the same ON/OFF logic as the ESP32 firmware. Change the settings and inject faults to see how the pump responds.</p>
+<span class="badge">SIMULATION – not experimental data</span>
+
+<div class="grid">
+  <div class="panel">
+    <h2>Pot, sensor and pump</h2>
+    <svg viewBox="0 0 320 210" role="img" aria-label="Plant pot with soil moisture sensor and pump in a tank">
+      <rect x="0" y="0" width="320" height="210" fill="none"/>
+      <path d="M110 110 L210 110 L198 190 L122 190Z" fill="none" stroke="var(--soil)" stroke-width="3"/>
+      <clipPath id="pc"><path d="M112 112 L208 112 L197 188 L123 188Z"/></clipPath>
+      <rect id="soil" x="100" y="112" width="120" height="76" fill="var(--soil)" clip-path="url(#pc)"/>
+      <rect id="wet" x="100" y="188" width="120" height="0" fill="var(--water)" opacity=".45" clip-path="url(#pc)"/>
+      <path d="M160 110 V62" stroke="var(--leaf)" stroke-width="4"/>
+      <ellipse cx="140" cy="70" rx="24" ry="10" fill="var(--leaf)" transform="rotate(-25 140 70)"/>
+      <ellipse cx="182" cy="62" rx="24" ry="10" fill="var(--leaf)" transform="rotate(22 182 62)"/>
+      <rect x="184" y="100" width="7" height="62" rx="2" fill="var(--ink)"/>
+      <text x="196" y="152" font-size="10" fill="var(--mute)" font-family="system-ui">sensor</text>
+      <rect x="8" y="120" width="70" height="72" rx="4" fill="none" stroke="var(--water)" stroke-width="3"/>
+      <rect id="tank" x="10" y="130" width="66" height="60" fill="var(--water)" opacity=".4"/>
+      <rect x="30" y="165" width="26" height="16" rx="3" id="pumpbox" fill="var(--mute)"/>
+      <text x="14" y="112" font-size="10" fill="var(--mute)" font-family="system-ui">tank + pump</text>
+      <path id="pipe" d="M43 165 V92 H132 V108" fill="none" stroke="var(--mute)" stroke-width="4"/>
+      <g id="drops" opacity="0"><circle cx="132" cy="120" r="3" fill="var(--water)"><animate attributeName="cy" values="112;150" dur=".8s" repeatCount="indefinite"/></circle><circle cx="140" cy="125" r="3" fill="var(--water)"><animate attributeName="cy" values="112;150" dur=".8s" begin=".3s" repeatCount="indefinite"/></circle></g>
+      <rect x="240" y="30" width="64" height="44" rx="4" fill="var(--card)" stroke="var(--ink)" stroke-width="2"/>
+      <text x="272" y="49" font-size="11" text-anchor="middle" fill="var(--ink)" font-family="system-ui">ESP32</text>
+      <text id="wifi" x="272" y="65" font-size="10" text-anchor="middle" fill="var(--leaf)" font-family="system-ui">Wi-Fi up</text>
+    </svg>
+    <div class="read">
+      <div><b id="pct">--</b><span>soil moisture</span></div>
+      <div><b id="raw">--</b><span>raw ADC (0–4095)</span></div>
+      <div><b id="pump">OFF</b><span>pump</span></div>
+      <div><b id="dash">live</b><span>dashboard</span></div>
+    </div>
+    <div id="state">Starting</div>
+  </div>
+
+  <div class="panel">
+    <h2>Settings</h2>
+    <label>ON threshold (pump starts at or below)<span id="onv">30%</span></label>
+    <input id="on" type="range" min="10" max="70" value="30" aria-label="ON threshold percent">
+    <label>OFF threshold (pump stops at or above)<span id="offv">60%</span></label>
+    <input id="off" type="range" min="30" max="95" value="60" aria-label="OFF threshold percent">
+    <label>Soil drying speed<span id="dryv">0.9 %/tick</span></label>
+    <input id="dry" type="range" min="2" max="30" value="9" aria-label="Soil drying speed">
+    <label>Simulation speed<span id="spdv">1×</span></label>
+    <input id="spd" type="range" min="1" max="8" value="2" aria-label="Simulation speed">
+    <div class="tog">
+      <button id="fSensor" aria-pressed="false">Disconnect sensor</button>
+      <button id="fWater" aria-pressed="false">Empty tank</button>
+      <button id="fWifi" aria-pressed="false">Wi-Fi down</button>
+    </div>
+    <div class="tog row"><button id="pause">Pause</button><button id="reset">Reset soil to 50%</button><button id="theme">Toggle theme</button></div>
+    <p class="note" id="warn"></p>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <h2>Moisture history</h2>
+  <canvas id="chart" role="img" aria-label="Line chart of simulated soil moisture over time with ON and OFF thresholds"></canvas>
+</div>
+<div class="panel" style="margin-top:14px"><h2>Event log</h2><ul id="log"></ul></div>
+<p class="note">Each tick stands for one sampling step. Soil gains about 1.6 % per tick while the pump runs and loses moisture at the drying speed set above. Real thresholds must be calibrated on the physical prototype; nothing here is a measured result.</p>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var M=50,pump=false,run=0,paused=false,tick=0,hist=[],faults={sensor:false,water:false,wifi:false},MAXRUN=60;
+var RAW_DRY=3300,RAW_WET=1300;
+function log(t){var li=document.createElement("li");li.textContent="t"+tick+"  "+t;var l=$("log");l.insertBefore(li,l.firstChild);while(l.children.length>30)l.removeChild(l.lastChild)}
+function setState(t,err){var s=$("state");s.textContent=t;s.className=err?"err":""}
+function step(){
+  tick++;
+  var dry=+$("dry").value/10, on=+$("on").value, off=+$("off").value;
+  M-=dry*(0.8+Math.random()*0.4);
+  if(pump&&!faults.water)M+=1.6;
+  M=Math.max(0,Math.min(100,M));
+  var raw=faults.sensor?4095:Math.round(RAW_DRY-M*(RAW_DRY-RAW_WET)/100+(Math.random()*40-20));
+  var invalid=raw<=50||raw>=4090, pct=invalid?null:Math.max(0,Math.min(100,(RAW_DRY-raw)*100/(RAW_DRY-RAW_WET)));
+  var prev=pump,msg,err=false;
+  if(invalid){pump=false;msg="Sensor error – pump OFF";err=true}
+  else if(faults.water){pump=false;msg="Low water – pump OFF";err=true}
+  else if(pump&&run>=MAXRUN){pump=false;msg="Max run time reached – pump OFF";err=true}
+  else if(!pump&&pct<=on){pump=true;msg="Dry soil – pump ON"}
+  else if(pump&&pct>=off){pump=false;msg="Moisture reached – pump OFF"}
+  else msg=pump?"Watering":"Monitoring (inside hysteresis band)";
+  run=pump?run+1:0;
+  if(pump!==prev)log(msg);
+  else if(err&&tick%10===0)log(msg);
+  setState(msg,err);
+  hist.push({m:pct,p:pump,e:invalid});if(hist.length>240)hist.shift();
+  draw(pct,raw,invalid);
+}
+function draw(pct,raw,invalid){
+  $("pct").textContent=invalid?"error":pct.toFixed(1)+"%";
+  $("raw").textContent=raw;
+  var p=$("pump");p.textContent=pump?"ON":"OFF";p.className=pump?"on":"";
+  $("dash").textContent=faults.wifi?"offline (local control runs)":"live";
+  var w=$("wifi");w.textContent=faults.wifi?"Wi-Fi down":"Wi-Fi up";w.setAttribute("fill",faults.wifi?"var(--warn)":"var(--leaf)");
+  $("drops").setAttribute("opacity",pump&&!faults.water?1:0);
+  $("pumpbox").setAttribute("fill",pump?"var(--on)":"var(--mute)");
+  $("tank").setAttribute("opacity",faults.water?.05:.4);
+  var h=76*M/100;$("wet").setAttribute("y",188-h);$("wet").setAttribute("height",h);
+  chart();
+}
+function chart(){
+  var c=$("chart"),dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;
+  if(c.width!==W*dpr){c.width=W*dpr;c.height=H*dpr}
+  var g=c.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  var cs=getComputedStyle(document.documentElement),col=function(n){return cs.getPropertyValue(n).trim()};
+  var L=34,R=8,T=8,B=18,pw=W-L-R,ph=H-T-B,X=function(i){return L+pw*i/239},Y=function(v){return T+ph*(1-v/100)};
+  g.font="11px system-ui";g.fillStyle=col("--mute");g.strokeStyle=col("--line");g.lineWidth=1;
+  [0,25,50,75,100].forEach(function(v){g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke();g.fillText(v,4,Y(v)+4)});
+  g.fillStyle=col("--on");g.globalAlpha=.16;
+  hist.forEach(function(d,i){if(d.p)g.fillRect(X(i)-1,T,pw/239+1,ph)});g.globalAlpha=1;
+  [[+$("on").value,col("--warn"),"ON"],[+$("off").value,col("--water"),"OFF"]].forEach(function(t){g.strokeStyle=t[1];g.setLineDash([6,4]);g.beginPath();g.moveTo(L,Y(t[0]));g.lineTo(W-R,Y(t[0]));g.stroke();g.setLineDash([]);g.fillStyle=t[1];g.fillText(t[2]+" "+t[0]+"%",W-R-62,Y(t[0])-4)});
+  g.strokeStyle=col("--leaf");g.lineWidth=2;g.beginPath();var st=false;
+  hist.forEach(function(d,i){if(d.m==null){st=false;return}if(!st){g.moveTo(X(i),Y(d.m));st=true}else g.lineTo(X(i),Y(d.m))});g.stroke();
+  g.fillStyle=col("--mute");g.fillText("time →",W-R-44,H-4);
+}
+function sync(){
+  var on=$("on"),off=$("off");
+  if(+off.value<=+on.value+5){off.value=+on.value+5}
+  $("onv").textContent=on.value+"%";$("offv").textContent=off.value+"%";
+  $("dryv").textContent=($("dry").value/10).toFixed(1)+" %/tick";$("spdv").textContent=$("spd").value/2+"×";
+  $("warn").textContent=(+off.value-+on.value<15)?"A narrow gap between ON and OFF makes the pump switch more often.":"";
+  restart();
+}
+var timer;function restart(){clearInterval(timer);timer=setInterval(function(){if(!paused)step()},600/(+$("spd").value));}
+["on","off","dry","spd"].forEach(function(i){$(i).addEventListener("input",sync)});
+function tog(id,k,txt){var b=$(id);b.addEventListener("click",function(){faults[k]=!faults[k];b.setAttribute("aria-pressed",faults[k]);b.textContent=(faults[k]?"Restore: ":"")+txt;log((faults[k]?"Fault injected: ":"Fault cleared: ")+txt)})}
+tog("fSensor","sensor","Disconnect sensor");tog("fWater","water","Empty tank");tog("fWifi","wifi","Wi-Fi down");
+$("pause").addEventListener("click",function(){paused=!paused;this.textContent=paused?"Resume":"Pause"});
+$("reset").addEventListener("click",function(){M=50;log("Soil reset to 50%")});
+$("theme").addEventListener("click",function(){var r=document.documentElement,d=r.getAttribute("data-theme")==="dark"||(!r.getAttribute("data-theme")&&matchMedia("(prefers-color-scheme:dark)").matches);r.setAttribute("data-theme",d?"light":"dark");chart()});
+window.addEventListener("resize",chart);
+sync();for(var i=0;i<5;i++)step();
+})();
+</script>
+</body>
+</html>
